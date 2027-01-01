@@ -97,12 +97,12 @@ nav.tabs button[aria-current=page]{color:var(--acc)}
 .ln input{text-align:right;min-height:40px;padding:6px 10px}
 .ln .x{width:36px;height:36px;border:0;background:none;border-radius:50%;color:var(--mute);font-size:18px}
 .ln .x:hover{background:var(--bg)}
-.ln.rec{grid-template-columns:minmax(0,1fr) 8em 36px}
 .ln .pg{display:grid;place-items:center;width:32px;height:40px;cursor:pointer;margin-left:-5px}
 .ln .pg input{width:22px;height:22px;min-height:0;padding:0;margin:0;accent-color:var(--good);cursor:pointer}
 .ln.paga .nm{color:var(--mute);text-decoration:line-through;text-decoration-color:var(--line)}
 .pgr{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;background:var(--bg);border-radius:12px;padding:10px 12px;font-weight:700;font-size:15px;margin-bottom:8px}
-@media(max-width:470px){.ln{grid-template-columns:32px auto minmax(0,1fr) 36px}.ln .pg{grid-column:1;grid-row:1}.ln .nm{grid-column:2/4}.ln .x{grid-column:4;grid-row:1}.ln select{grid-row:2;grid-column:2;width:auto;min-height:38px}.ln input.num{grid-row:2;grid-column:3/5}.ln.rec{grid-template-columns:minmax(0,1fr) 9em 36px}.ln.rec .nm{grid-column:1}.ln.rec input.num{grid-row:1;grid-column:2}.ln.rec .x{grid-column:3}}
+@media(max-width:470px){.ln{grid-template-columns:32px auto minmax(0,1fr) 36px}.ln .pg{grid-column:1;grid-row:1}.ln .nm{grid-column:2/4}.ln .x{grid-column:4;grid-row:1}.ln select{grid-row:2;grid-column:2;width:auto;min-height:38px}.ln input.num{grid-row:2;grid-column:3/5}}
+.ln.rec{grid-template-columns:auto minmax(0,1fr) 36px}.ln.rec .nm{grid-column:1/3;grid-row:1}.ln.rec .x{grid-column:3;grid-row:1}.ln.rec select{grid-row:2;grid-column:1;width:auto;min-height:38px}.ln.rec input.num{grid-row:2;grid-column:2/4}
 .adds{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 .btn{min-height:44px;border-radius:999px;border:1px solid var(--line);background:var(--card);padding:0 16px;font-weight:700}
 .btn.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
@@ -187,7 +187,7 @@ nav.tabs button[aria-current=page]{color:var(--acc)}
    <div class="card">
     <div class="hd"><h2>Entradas</h2></div>
     <div id="rList"></div>
-    <div class="adds"><button class="btn" id="addRec">+ Entrada extra</button></div>
+    <div class="adds"><button class="btn" id="addRec">+ Entrada extra</button><button class="btn soft" id="addRecF">+ Entrada fixa</button></div>
     <p id="rHint" style="margin:10px 0 0;font-size:14px;color:var(--mute)"></p>
    </div>
    <div class="card">
@@ -374,11 +374,12 @@ nav.tabs button[aria-current=page]{color:var(--acc)}
   <label>Nome<input id="lnN" autocomplete="off" placeholder="Ex.: conserto, anuidade"></label>
   <div class="two">
    <label>Quem paga<select id="lnQ"><option value="eu">Eu (entra no acerto)</option><option value="eup">Eu, só minha</option><option value="outra">Outra pessoa</option></select></label>
+   <label class="hide">Caiu na conta de<select id="lnW"><option value="">Escolha</option><option value="e">Eu</option><option value="o">Outra pessoa</option></select></label>
    <label id="lnVBox">Valor<input id="lnV" inputmode="decimal" placeholder="0,00" autocomplete="off"></label>
   </div>
   <p id="lnHint"></p>
   <div class="err" id="lnErr"></div>
-  <div class="acts"><button type="button" class="btn del hide" id="lnDel">Remover</button><div><button type="button" class="btn" data-close>Cancelar</button><button class="btn pri">Salvar</button></div></div>
+  <div class="acts"><button type="button" class="btn del hide" id="lnDel">Remover</button><button type="button" class="btn soft hide" id="lnFix">Tornar fixa</button><div><button type="button" class="btn" data-close>Cancelar</button><button class="btn pri">Salvar</button></div></div>
  </form>
 </div>
 <div class="ov hide" id="pOv" role="dialog" aria-modal="true" aria-labelledby="pH">
@@ -521,31 +522,31 @@ addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelectorAll('.o
 
 /* ===== mês ===== */
 const mk=m=>'m_'+m;
-function month(m){const d=D[mk(m)];if(d)return d;const c=cfg();return{con:c.tplC.map(x=>({id:x.id,n:x.n,q:x.q,v:null})),rec:c.tplR.map(x=>({id:x.id,n:x.n,v:null})),ok:false,obs:'',virtual:true}}
+function month(m){const d=D[mk(m)];if(d)return d;const c=cfg();return{con:c.tplC.map(x=>({id:x.id,n:x.n,q:x.q,v:null})),rec:c.tplR.map(x=>({id:x.id,n:x.n,...(x.w?{w:x.w}:{}),v:null})),ok:false,obs:'',virtual:true}}
 function saveMonth(m,d){const x=clone(d);delete x.virtual;put(mk(m),x)}
 function calc(d){
  const s=q=>d.con.filter(l=>q.includes(l.q)).reduce((a,l)=>a+(l.v||0),0);
- const eu=s(['eu','eup']),euSh=s(['eu']),outra=s(['outra']),ent=d.rec.reduce((a,l)=>a+(l.v||0),0),soma=eu+outra;
+ const eu=s(['eu','eup']),euSh=s(['eu']),outra=s(['outra']),ent=d.rec.reduce((a,l)=>a+(l.v||0),0),entE=d.rec.reduce((a,l)=>a+(l.w==='e'?l.v||0:0),0),soma=eu+outra;
  const a=cfg().acerto;let tr=a.mode==='split'?euSh-(euSh+outra)*(a.pct/100):euSh;
- return{eu,euSh,eup:eu-euSh,outra,soma,ent,dif:ent-soma,tr:Math.round(tr*100)/100};
+ return{eu,euSh,eup:eu-euSh,outra,soma,ent,entE:Math.round(entE*100)/100,dif:ent-soma,tr:Math.round(tr*100)/100};
 }
 const r2=x=>Math.round(x*100)/100;
 /* ===== fechamento: conta corrente + aplicação =====
-   As entradas caem na conta da outra pessoa. ce/co = saldo antes do mês; ae/ao = tirado da aplicação;
+   entE = entradas que caíram na minha conta; as demais caem na da outra pessoa. ce/co = saldo antes do mês; ae/ao = tirado da aplicação;
    ap = aplicações novas; fe/fo = o que fica na conta. Campo vazio = o app completa. */
 function fecha(d){
  const k=d.cob||{},c=calc(d),ce=k.ce||0,co=k.co||0,pos=c.dif>=0;
  const has=[k.ce,k.co,k.ae,k.ao,k.fe,k.fo].some(x=>x!=null)||!!(k.ap&&k.ap.length)||!!k.ok,on=c.ent>0||has;
- const rest=on?r2(Math.max(0,-(c.dif+ce+co))):0,min=!on||(pos&&k.ce==null)?0:r2(Math.max(0,c.eup-ce));
+ const rest=on?r2(Math.max(0,-(c.dif+ce+co))):0,min=!on||(pos&&k.ce==null)?0:r2(Math.max(0,c.eup-ce-c.entE));
  let ae=k.ae,ao=k.ao;const aE=ae==null,aO=ao==null;
  if(aE)ae=aO?r2(Math.max(rest/2,min)):r2(Math.max(rest-ao,min,0));
  if(aO)ao=r2(Math.max(0,rest-ae));
  const T=r2(c.dif+ce+co+ae+ao),ap=k.ap||[],sm=w=>r2(ap.filter(x=>x.w===w).reduce((a,x)=>a+x.v,0)),pe=sm('e'),po=sm('o'),F=r2(Math.max(0,T)-pe-po);
- const S=Math.max(0,-c.dif-ae-ao),uso=Math.min(ce,Math.max(S/2,c.eup-ae,S-co,0));
+ const S=Math.max(0,-c.dif-ae-ao),uso=Math.min(ce,Math.max(S/2,c.eup-ae-c.entE,S-co,0)),ceT=k.ce==null&&pos?Math.max(0,c.eup-ae-c.entE):ce;
  let fe=k.fe,fo=k.fo;const aFe=fe==null,aFo=fo==null||!aFe;
- if(!aFe)fo=r2(F-fe);else if(fo!=null)fe=r2(F-fo);else{fe=r2(Math.max(0,Math.min(F,Math.max(0,ce-uso-pe))));fo=r2(F-fe)}
+ if(!aFe)fo=r2(F-fe);else if(fo!=null)fe=r2(F-fo);else{fe=Math.max(0,Math.min(F,Math.max(0,ce-uso-pe)));const t=c.eu+pe+fe-ae-c.entE-ceT;if(t<0)fe=Math.max(fe,Math.min(F,fe-t));fe=r2(fe);fo=r2(F-fe)}
  let tr=c.tr;
- if(cfg().acerto.mode!=='split'&&on&&!(d.ok&&!has))tr=r2(c.eu+pe+fe-ae-(k.ce==null&&pos?Math.max(0,c.eup-ae):ce));
+ if(cfg().acerto.mode!=='split'&&on&&!(d.ok&&!has))tr=r2(c.eu+pe+fe-ae-c.entE-ceT);
  return{...c,tr0:c.tr,tr,on,has,ok:!!k.ok,ce,co,rest,min,ae,ao,aE,aO,T,ap,pe,po,F,fe,fo,aFe,aFo};
 }
 function rFecha(d){
@@ -564,7 +565,7 @@ function rFecha(d){
  st.textContent=t;st.style.background=`var(--${b})`;
  $('cOk').checked=c.ok;
  $('cTip').textContent=c.ok?'Registrado. O que ficou na conta aparece como sugestão no mês que vem.':'Conta corrente: o saldo que já estava lá, sem contar as entradas deste mês. Pontilhado é sugestão: digite um valor e eu completo o outro.'+(c.min>0&&c.aE?` Você tem ${brl(c.eup)} em contas só suas, por isso sua parte ficou maior.`:'');
- $('rHint').textContent=cfg().acerto.mode==='split'?'':`Aqui vai o que cai na conta de ${outro()}. O que você receber, some na sua conta corrente, no Fechamento.`;
+ $('rHint').textContent=cfg().acerto.mode==='split'?'':(c.entE?`Na sua conta: ${brl(c.entE)}. Na de ${outro()}: ${brl(c.ent-c.entE)}. `:'')+`O que cai na sua conta é descontado do que ${outro()} te transfere.`;
  const ms=Object.keys(D).filter(x=>x.startsWith('m_')&&D[x]?.cob?.ok).sort().map(x=>({m:x.slice(2),...fecha(D[x])})).filter(x=>x.ae||x.ao||x.pe||x.po);
  $('cHistC').classList.toggle('hide',!ms.length);
  if(ms.length){
@@ -599,14 +600,14 @@ function rMes(full=true){
  $('kDif').textContent=brl(c.dif);$('kDif').style.color=c.dif<0?'var(--bad)':c.dif>0?'var(--good)':'';
  const a=cfg().acerto;
  if(c.tr>=0){$('aLbl').textContent=outro()+' te transfere';$('aVal').textContent=brl(c.tr)}else{$('aLbl').textContent='Você transfere para '+outro();$('aVal').textContent=brl(-c.tr)}
- $('aTxt').textContent=a.mode==='split'?`Contas da casa: ${brl(c.euSh+c.outra)}. Sua parte (${a.pct}%) é ${brl((c.euSh+c.outra)*a.pct/100)}; você pagou ${brl(c.euSh)}.`:c.tr!==c.tr0?(c.eu>=c.tr?`Você pagou ${brl(c.eu)} e cobriu ${brl(c.eu-c.tr)} com o seu dinheiro, que não volta.`:`Você pagou ${brl(c.eu)}, mais ${brl(c.tr-c.eu)} para você aplicar ou deixar na sua conta.`):`Soma do que você pagou e entra no acerto${c.eup?` (fora ${brl(c.eup)} de contas só suas)`:''}.`;
+ $('aTxt').textContent=a.mode==='split'?`Contas da casa: ${brl(c.euSh+c.outra)}. Sua parte (${a.pct}%) é ${brl((c.euSh+c.outra)*a.pct/100)}; você pagou ${brl(c.euSh)}.`:c.tr!==c.tr0?(c.eu>=c.tr?`Você pagou ${brl(c.eu)} e cobriu ${brl(c.eu-c.tr)} com o seu dinheiro${c.entE?` (${brl(c.entE)} de entradas suas)`:''}, que não volta.`:`Você pagou ${brl(c.eu)}, mais ${brl(c.tr-c.eu)} para você aplicar ou deixar na sua conta.`):`Soma do que você pagou e entra no acerto${c.eup?` (fora ${brl(c.eup)} de contas só suas)`:''}.`;
  $('aOk').checked=!!d.ok;
  const pv=id=>{const l=prev.con.find(x=>x.id===id)||prev.rec.find(x=>x.id===id);return l&&l.v!=null?fmtIn(l.v):''};
  const filled=d.con.filter(l=>l.v!=null).length;$('dCount').textContent=`${filled} de ${d.con.length} preenchidas`;
  const cv=d.con.filter(l=>l.v>0||l.pg),pgs=cv.filter(l=>l.pg).length,fp=r2(d.con.reduce((a,l)=>a+(l.pg?0:l.v||0),0));
  $('dPg').classList.toggle('hide',!cv.length);$('dPgN').textContent=pgs===cv.length?'Tudo pago':`${pgs} de ${cv.length} pagas`;$('dPgV').textContent=fp>0?'Falta pagar '+brl(fp):'';$('dPg').style.background=pgs===cv.length?'var(--mint)':'';
  if(full){$('dList').innerHTML=d.con.map(l=>`<div class="ln${l.pg?' paga':''}" data-id="${esc(l.id)}"><label class="pg" title="Conta paga"><input type="checkbox" data-k="pg" aria-label="${esc(l.n)} paga"${l.pg?' checked':''}></label><div class="nm" title="${esc(l.n)}">${esc(l.n)}${l.ex?'<em>extra</em>':''}</div><select class="q-${l.q}" data-k="q" aria-label="Quem pagou ${esc(l.n)}"><option value="eu" ${l.q==='eu'?'selected':''}>Eu</option><option value="eup" ${l.q==='eup'?'selected':''}>Só minha</option><option value="outra" ${l.q==='outra'?'selected':''}>${esc(outro())}</option></select><input class="num" inputmode="decimal" data-k="v" value="${fmtIn(l.v)}" placeholder="${pv(l.id)||'0,00'}" aria-label="Valor ${esc(l.n)}"><button class="x" data-k="edit" aria-label="Editar ${esc(l.n)}">⋯</button></div>`).join('')||'<p>Nenhuma conta ainda. Para carregar as suas, toque em ⚙ e restaure o seu arquivo.</p>';
- $('rList').innerHTML=d.rec.map(l=>`<div class="ln rec" data-id="${esc(l.id)}"><div class="nm">${esc(l.n)}${l.ex?'<em>extra</em>':''}</div><input class="num" inputmode="decimal" data-k="v" value="${fmtIn(l.v)}" placeholder="${pv(l.id)||'0,00'}" aria-label="Valor ${esc(l.n)}"><button class="x" data-k="edit" aria-label="Editar ${esc(l.n)}">⋯</button></div>`).join('');
+ $('rList').innerHTML=d.rec.map(l=>`<div class="ln rec" data-id="${esc(l.id)}"><div class="nm" title="${esc(l.n)}">${esc(l.n)}${l.ex?'<em>extra</em>':''}</div><select class="q-${l.w==='e'?'eu':'outra'}" data-k="w" aria-label="Em qual conta caiu ${esc(l.n)}"><option value="o">${esc(outro())}</option><option value="e"${l.w==='e'?' selected':''}>Eu</option></select><input class="num" inputmode="decimal" data-k="v" value="${fmtIn(l.v)}" placeholder="${pv(l.id)||'0,00'}" aria-label="Valor ${esc(l.n)}"><button class="x" data-k="edit" aria-label="Editar ${esc(l.n)}">⋯</button></div>`).join('');
  $('obs').value=d.obs||'';}
  const tot=c.soma||1,parts=[[c.euSh,'var(--pink)','Eu (acerto)'],[c.eup,'var(--butter)','Só minhas'],[c.outra,'var(--mint)',esc(outro())]];
  $('split').innerHTML=c.soma?parts.filter(p=>p[0]>0).map(p=>`<i style="width:${p[0]/tot*100}%;background:${p[1]}"></i>`).join(''):'<i style="width:100%;background:var(--line)"></i>';
@@ -619,30 +620,39 @@ function editMonth(fn){const d=clone(month(cur));fn(d);saveMonth(cur,d);return d
 $('dList').addEventListener('change',onLine);$('rList').addEventListener('change',onLine);
 function onLine(e){
  const row=e.target.closest('.ln');if(!row)return;const k=e.target.dataset.k,id=row.dataset.id,isRec=row.classList.contains('rec');
- editMonth(d=>{const l=(isRec?d.rec:d.con).find(x=>x.id===id);if(!l)return;if(k==='pg'){if(e.target.checked)l.pg=true;else delete l.pg}if(k==='v')l.v=parseV(e.target.value);if(k==='q'){l.q=e.target.value;const t=cfg().tplC.find(x=>x.id===id);if(t&&t.q!==l.q){t.q=l.q;put('cfg',cfg())}}});
- if(k==='q')e.target.className='q-'+e.target.value;if(k==='pg')row.classList.toggle('paga',e.target.checked);
+ editMonth(d=>{const l=(isRec?d.rec:d.con).find(x=>x.id===id);if(!l)return;if(k==='pg'){if(e.target.checked)l.pg=true;else delete l.pg}if(k==='v')l.v=parseV(e.target.value);if(k==='w')setW(l,e.target.value,id);if(k==='q'){l.q=e.target.value;const t=cfg().tplC.find(x=>x.id===id);if(t&&t.q!==l.q){t.q=l.q;put('cfg',cfg())}}});
+ if(k==='q')e.target.className='q-'+e.target.value;if(k==='w')e.target.className=e.target.value==='e'?'q-eu':'q-outra';if(k==='pg')row.classList.toggle('paga',e.target.checked);
  rMes(false);
 }
 ['dList','rList'].forEach(id=>$(id).addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT'){e.preventDefault();const ins=[...document.querySelectorAll('#v-mes .ln input.num')];const i=ins.indexOf(e.target);e.target.blur();ins[i+1]?.focus()}}));
+/* w:'e' = caiu na minha conta; sem w = na da outra pessoa. Entrada fixa leva a escolha para os próximos meses */
+function setW(l,w,id){const p=x=>{if(w==='e')x.w='e';else delete x.w};p(l);const t=cfg().tplR.find(x=>x.id===id);if(t){p(t);put('cfg',cfg())}}
 let lnCtx=null;
 function openLn(ctx){
  lnCtx=ctx;const isRec=ctx.kind==='rec';
  $('lnH').textContent=ctx.id?'Editar':ctx.fixa?(isRec?'Nova entrada fixa':'Nova conta fixa'):(isRec?'Entrada extra':'Gasto extra deste mês');
  const d=month(cur),l=ctx.id?(isRec?d.rec:d.con).find(x=>x.id===ctx.id):null;
- $('lnN').value=l?.n||'';$('lnQ').value=l?.q||'eu';$('lnQ').parentElement.classList.toggle('hide',isRec);
+ $('lnN').value=l?.n||'';$('lnQ').value=l?.q||'eu';$('lnQ').parentElement.classList.toggle('hide',isRec);$('lnW').parentElement.classList.toggle('hide',!isRec);$('lnW').options[2].textContent=outro();$('lnW').value=l?(l.w==='e'?'e':'o'):'';$('lnN').placeholder=isRec?'Ex.: cashback, dividendos':'Ex.: conserto, anuidade';
  $('lnV').value=l?fmtIn(l.v):'';$('lnVBox').classList.toggle('hide',!!ctx.id);
  const isTpl=l&&!l.ex;
- $('lnHint').textContent=ctx.id?(isTpl?'Conta fixa: o nome muda daqui pra frente. Remover tira ela deste mês e dos próximos.':'Extra: existe só neste mês.'):ctx.fixa?'Aparece todo mês a partir de agora.':'Aparece só neste mês e entra na soma e no acerto.';
- $('lnDel').classList.toggle('hide',!ctx.id);$('lnErr').textContent='';$('lnOv').classList.remove('hide');setTimeout(()=>$('lnN').focus(),50);
+ $('lnHint').textContent=ctx.id?(isTpl?(isRec?'Entrada':'Conta')+' fixa: o que você mudar aqui vale daqui pra frente. Remover tira ela deste mês e dos próximos.':'Extra: existe só neste mês.'):ctx.fixa?'Aparece todo mês a partir de agora.':isRec?'Aparece só neste mês. Se caiu na sua conta, é descontada do que '+outro()+' te transfere.':'Aparece só neste mês e entra na soma e no acerto.';
+ $('lnDel').classList.toggle('hide',!ctx.id);$('lnFix').classList.toggle('hide',!(l&&l.ex));$('lnErr').textContent='';$('lnOv').classList.remove('hide');setTimeout(()=>$('lnN').focus(),50);
 }
-$('addExtra').onclick=()=>openLn({kind:'con'});$('addFixa').onclick=()=>openLn({kind:'con',fixa:true});$('addRec').onclick=()=>openLn({kind:'rec'});
+$('addExtra').onclick=()=>openLn({kind:'con'});$('addFixa').onclick=()=>openLn({kind:'con',fixa:true});$('addRec').onclick=()=>openLn({kind:'rec'});$('addRecF').onclick=()=>openLn({kind:'rec',fixa:true});
 ['dList','rList'].forEach(id=>$(id).addEventListener('click',e=>{if(e.target.dataset.k!=='edit')return;const row=e.target.closest('.ln');openLn({kind:row.classList.contains('rec')?'rec':'con',id:row.dataset.id})}));
 $('lnF').onsubmit=e=>{
  e.preventDefault();const n=$('lnN').value.trim();if(!n){$('lnErr').textContent='Dê um nome.';return}
- const isRec=lnCtx.kind==='rec',q=$('lnQ').value,c=cfg();const u=[mk(cur),D[mk(cur)]];
- if(lnCtx.id){editMonth(d=>{const l=(isRec?d.rec:d.con).find(x=>x.id===lnCtx.id);l.n=n;if(!isRec)l.q=q});const t=(isRec?c.tplR:c.tplC).find(x=>x.id===lnCtx.id);if(t){t.n=n;if(!isRec)t.q=q;put('cfg',c)}}
- else{const id=uid(),v=parseV($('lnV').value),item=isRec?{id,n,v}:{id,n,q,v};if(!lnCtx.fixa)item.ex=true;else{(isRec?c.tplR:c.tplC).push(isRec?{id,n}:{id,n,q});put('cfg',c)}editMonth(d=>(isRec?d.rec:d.con).push(item))}
+ const isRec=lnCtx.kind==='rec',q=$('lnQ').value,w=$('lnW').value,c=cfg();if(isRec&&!w){$('lnErr').textContent='Escolha em qual conta caiu.';return}const u=[mk(cur),D[mk(cur)]];
+ if(lnCtx.id){editMonth(d=>{const l=(isRec?d.rec:d.con).find(x=>x.id===lnCtx.id);l.n=n;if(isRec)setW(l,w,l.id);else l.q=q});const t=(isRec?c.tplR:c.tplC).find(x=>x.id===lnCtx.id);if(t){t.n=n;if(!isRec)t.q=q;put('cfg',c)}}
+ else{const id=uid(),v=parseV($('lnV').value),W=w==='e'?{w}:{},item=isRec?{id,n,...W,v}:{id,n,q,v};if(!lnCtx.fixa)item.ex=true;else{(isRec?c.tplR:c.tplC).push(isRec?{id,n,...W}:{id,n,q});put('cfg',c)}editMonth(d=>(isRec?d.rec:d.con).push(item))}
  $('lnOv').classList.add('hide');rMes();toast('Salvo',u);
+};
+/* extra -> fixa: passa a aparecer todo mês, com o mesmo id para puxar o valor anterior */
+$('lnFix').onclick=()=>{
+ const isRec=lnCtx.kind==='rec',c=cfg(),tl=isRec?c.tplR:c.tplC;let l;
+ editMonth(d=>{l=(isRec?d.rec:d.con).find(x=>x.id===lnCtx.id);delete l.ex});
+ if(!tl.some(x=>x.id===l.id)){tl.push(isRec?{id:l.id,n:l.n,...(l.w?{w:l.w}:{})}:{id:l.id,n:l.n,q:l.q});put('cfg',c)}
+ $('lnOv').classList.add('hide');rMes();toast(l.n+' agora aparece todo mês');
 };
 $('lnDel').onclick=()=>{
  const isRec=lnCtx.kind==='rec',c=cfg(),u=[mk(cur),D[mk(cur)]];
