@@ -284,6 +284,13 @@ nav.tabs button[aria-current=page]{color:var(--acc)}
 .ib label{display:block;font-weight:700;font-size:14px;color:var(--mute);margin-bottom:6px}
 .ib input{text-align:right;font-family:var(--disp);font-size:20px;font-weight:600}
 .ib small{display:block;margin-top:6px;font-size:13px;font-weight:700}
+.ibtc .bg{display:grid;gap:0 10px;grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
+.ibtc input{font-size:18px;padding-left:8px;padding-right:10px}
+@media(max-width:759px){.ibtc{grid-column:1/-1}.ibtc .bg{grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr)}}
+.ib .bl{font-size:13px;color:var(--mute);font-weight:600;margin:8px 0 4px}
+.ib input.auto{border-style:dashed;color:var(--mute)}
+.ib .bv{display:block;font-family:var(--disp);font-size:20px;margin-top:10px;text-align:right}
+.brf{border:1px solid var(--line);background:var(--bg);border-radius:12px;font-size:18px;color:var(--mute)}
 .ihero{background:var(--mint);border-radius:20px;padding:20px;margin-bottom:12px;display:grid;gap:12px;grid-template-columns:repeat(3,minmax(0,1fr))}
 @media(max-width:560px){.ihero{grid-template-columns:minmax(0,1fr)}}
 .ihero small{display:block;font-weight:700;color:var(--mute);font-size:14px}
@@ -630,6 +637,31 @@ $('aF').onsubmit=e=>{e.preventDefault();const v=parseV($('aV').value);if(!v){$('
 const inv=()=>D.inv||{m:{}};
 function invTot(m){const r=inv().m[m];if(!r)return null;const vs=Object.values(r.v||{}).filter(x=>x!=null);return vs.length?vs.reduce((a,b)=>a+b,0):null}
 function prevInv(m){const ks=Object.keys(inv().m).filter(k=>k<m&&invTot(k)!=null).sort();return ks.length?ks[ks.length-1]:null}
+/* bitcoin: guarda a quantidade e a cotação; o valor em reais é calculado */
+const btcN=()=>cfg().inv.find(n=>/bitcoin|\bbtc\b/i.test(n)),cotM={};let cotBusy='',cotErr='';
+const parseQ=s=>{s=String(s||'').replace(/[^\d.,]/g,'');if(!s)return null;s=s.includes(',')?s.replace(/\./g,'').replace(',','.'):s;const n=Number(s);return isNaN(n)?null:Math.round(n*1e8)/1e8};
+const fmtQ=q=>q==null?'':Number(q).toLocaleString('pt-BR',{maximumFractionDigits:8});
+function btc(m,I=inv()){const b=I.m[m]?.b||{},pk=Object.keys(I.m).filter(k=>k<m&&I.m[k].b?.q!=null).sort().pop(),auto=b.q==null,q=auto?(pk?I.m[pk].b.q:null):b.q,x=cotM[m],c=b.man||!x?b.c??x?.c:x.c,d=b.man||!x?b.d??x?.d:x.d;return{q,auto,c,d,man:!!b.man,v:q!=null&&c?Math.round(q*c*100)/100:null}}
+function btcPut(I,m){const n=btcN(),b=n?btc(m,I):null;if(!b||b.q==null)return;const r=I.m[m]=I.m[m]||{v:{}};r.v=r.v||{};const o=Object.entries(r.v).some(([k,v])=>k!==n&&v!=null);if(b.auto&&!o)return;r.b={q:b.q,...(b.c?{c:b.c,d:b.d||''}:{}),...(b.man?{man:true}:{})};if(b.v!=null)r.v[n]=b.v}
+async function cotacao(m){
+ const hj=ym(today),J=u=>fetch(u,{signal:AbortSignal.timeout?.(9000)}).then(r=>{if(!r.ok)throw 0;return r.json()});
+ if(m<hj){const [y,mo]=m.split('-').map(Number),t=Date.UTC(y,mo,0),k=await J('https://data-api.binance.vision/api/v3/klines?symbol=BTCBRL&interval=1d&limit=1&startTime='+t);if(!k[0])throw 0;return{c:Number(k[0][4]),d:String(new Date(t).getUTCDate()).padStart(2,'0')+'/'+m.slice(5)}}
+ const now=new Date(),d=now.toLocaleDateString('pt-BR').slice(0,5)+' às '+now.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+ for(const [u,f] of [['https://api.mercadobitcoin.net/api/v4/tickers?symbols=BTC-BRL',r=>r[0].last],['https://data-api.binance.vision/api/v3/ticker/price?symbol=BTCBRL',r=>r.price],['https://economia.awesomeapi.com.br/json/last/BTC-BRL',r=>r.BTCBRL.bid]])try{const c=Math.round(Number(f(await J(u)))*100)/100;if(c>0)return{c,d}}catch(e){}
+ throw 0}
+async function buscaCot(m,force){
+ if(cotBusy===m||m>ym(today))return;const b=inv().m[m]?.b;
+ if(!force){if(b?.man||cotErr===m)return;if(m<ym(today)?(b?.c||cotM[m]):(cotM[m]&&Date.now()-cotM[m].t<6e5))return}
+ cotBusy=m;cotErr='';if(force)rInv();
+ try{cotM[m]={...await cotacao(m),t:Date.now()};const I=clone(inv());if(I.m[m]?.b)delete I.m[m].b.man;btcPut(I,m);if(JSON.stringify(I)!==JSON.stringify(inv()))put('inv',I)}catch(e){cotErr=m}
+ cotBusy='';if(view==='inv')refresh();
+}
+function btcBox(n,v,dv,p,pm){
+ const b=btc(cur),val=b.v??v;
+ return`<div class="ib ibtc"><label for="bq">${esc(n)}</label><div class="bg"><div><div class="bl">Quantidade (BTC)</div><input id="bq" class="num${b.auto&&b.q!=null?' auto':''}" inputmode="decimal" data-b="q" value="${fmtQ(b.q)}" placeholder="Ex.: 0,05"></div><div>
+ <div class="bl">Cotação (R$)</div><div style="display:grid;grid-template-columns:minmax(0,1fr) 40px;gap:4px"><input class="num${b.man?'':' auto'}" inputmode="decimal" data-b="c" aria-label="Cotação do bitcoin em reais" value="${b.c?fmtIn(b.c):''}" placeholder="${cotBusy===cur?'buscando…':'0,00'}"><button class="brf" data-b="r" aria-label="Buscar a cotação agora" title="Buscar a cotação agora">↻</button></div></div></div>
+ <small style="color:var(--mute);font-weight:600">${cotBusy===cur?'Buscando a cotação…':b.man?'Digitada por você. ↻ volta para a automática.':cotErr===cur?(b.c?'Não consegui atualizar; usei a última'+(b.d?', de '+esc(b.d):'')+'.':'Não consegui buscar. Digite a cotação ou toque em ↻.'):b.c?'Automática'+(b.d?', de '+esc(b.d):''):''}</small>
+ <b class="num bv">${val==null?'—':brl(val)}</b><small class="num" style="color:${dv<0?'var(--bad)':dv>0?'var(--good)':'var(--mute)'}">${b.q==null&&v!=null?'Valor digitado em reais. Informe a quantidade para eu calcular.':dv==null?(pm?'':'primeiro mês'):(dv>=0?'+':'')+brl(dv)+(p?` (${(dv/p*100).toFixed(1).replace('.',',')}%)`:'')}</small></div>`}
 function rInv(){
  const names=cfg().inv,r=inv().m[cur]||{v:{}},pm=prevInv(cur),pr=pm?inv().m[pm]:null;
  const t=invTot(cur),pt=pm?invTot(pm):null;
@@ -638,14 +670,14 @@ function rInv(){
  const vari=t!=null&&pt!=null?t-pt:null,rend=vari!=null?vari-(r.ap||0):null;
  $('iVar').textContent=vari==null?'—':(vari>0?'+':'')+brl(vari);$('iVar').style.color=vari<0?'var(--bad)':'';
  $('iRend').textContent=rend==null?'—':(rend>0?'+':'')+brl(rend);$('iRend').style.color=rend<0?'var(--bad)':'';
- $('iGrid').innerHTML=names.map(n=>{const v=r.v?.[n],p=pr?.v?.[n];const dv=v!=null&&p!=null?v-p:null;return`<div class="ib"><label for="iv-${esc(n)}">${esc(n)}</label><input id="iv-${esc(n)}" class="num" inputmode="decimal" data-n="${esc(n)}" value="${fmtIn(v)}" placeholder="${p!=null?fmtIn(p):'0,00'}"><small class="num" style="color:${dv<0?'var(--bad)':dv>0?'var(--good)':'var(--mute)'}">${dv==null?(pm?'sem valor':'primeiro mês'):(dv>=0?'+':'')+brl(dv)+(p?` (${(dv/p*100).toFixed(1).replace('.',',')}%)`:'')}</small></div>`}).join('');
+ $('iGrid').innerHTML=names.map(n=>{const v=r.v?.[n],p=pr?.v?.[n];const dv=v!=null&&p!=null?v-p:null;if(n===btcN())return btcBox(n,v,dv,p,pm);return`<div class="ib"><label for="iv-${esc(n)}">${esc(n)}</label><input id="iv-${esc(n)}" class="num" inputmode="decimal" data-n="${esc(n)}" value="${fmtIn(v)}" placeholder="${p!=null?fmtIn(p):'0,00'}"><small class="num" style="color:${dv<0?'var(--bad)':dv>0?'var(--good)':'var(--mute)'}">${dv==null?(pm?'sem valor':'primeiro mês'):(dv>=0?'+':'')+brl(dv)+(p?` (${(dv/p*100).toFixed(1).replace('.',',')}%)`:'')}</small></div>`}).join('');
  $('iAp').value=r.ap?fmtIn(r.ap):'';
  const cf=D[mk(cur)]?.cob?.ok?fecha(D[mk(cur)]):null,net=cf?r2(cf.pe-cf.ae):0;$('iCob').classList.toggle('hide',!net||!!r.ap);
  $('iCobT').textContent=net?`No fechamento deste mês você ${net>0?'aplicou':'tirou'} ${brl(Math.abs(net))}. Lance aqui para isso não aparecer como ${net>0?'rendimento':'prejuízo'}.`:'';$('iCobB').onclick=()=>{$('iAp').value=fmtIn(net);$('iAp').dispatchEvent(new Event('change',{bubbles:true}))};
  const ks=Object.keys(inv().m).filter(k=>invTot(k)!=null).sort();
  const rows=ks.map((k,i)=>{const tt=invTot(k),p=i?invTot(ks[i-1]):null,va=p!=null?tt-p:null;return{k,tt,va,re:va!=null?va-(inv().m[k].ap||0):null}});
  $('iTab').innerHTML=rows.length?'<tr><th>Mês</th><th>Total</th><th>Variação</th><th>Rendimento</th></tr>'+rows.slice().reverse().map(x=>`<tr><td>${monName(x.k,1)}/${x.k.slice(2,4)}</td><td class="num">${brl0(x.tt)}</td><td class="num">${x.va==null?'—':(x.va>=0?'+':'')+brl0(x.va)}</td><td class="num" style="color:${x.re<0?'var(--bad)':'inherit'}">${x.re==null?'—':(x.re>=0?'+':'')+brl0(x.re)}</td></tr>`).join(''):'<tr><td style="color:var(--mute)">Preencha os saldos deste mês para começar.</td></tr>';
- invRows=rows;drawInv();
+ invRows=rows;drawInv();if(btcN()&&btc(cur).q!=null)buscaCot(cur);
 }
 let invRows=[];
 function drawInv(){
@@ -667,7 +699,13 @@ function drawInv(){
  draw(svgR,invRows.filter(r=>r.re!=null).map(r=>({k:r.k,v:r.re})),'bar');
 }
 const roInv=new ResizeObserver(()=>{if(view==='inv')drawInv()});roInv.observe($('cTot'));
-$('iGrid').addEventListener('change',e=>{const n=e.target.dataset.n;if(!n)return;const I=clone(inv());I.m[cur]=I.m[cur]||{v:{}};I.m[cur].v=I.m[cur].v||{};I.m[cur].v[n]=parseV(e.target.value);put('inv',I);rInv()});
+$('iGrid').addEventListener('click',e=>{if(e.target.dataset.b==='r')buscaCot(cur,true)});
+$('iGrid').addEventListener('change',e=>{const k=e.target.dataset.b;if(k==='q'||k==='c'){
+ const I=clone(inv()),r=I.m[cur]=I.m[cur]||{v:{}},a=btc(cur);r.v=r.v||{};const q=k==='q'?parseQ(e.target.value):a.q;
+ if(q==null){if(k==='q'&&r.b){delete r.b;delete r.v[btcN()]}put('inv',I);rInv();return}
+ r.b={...(r.b||{}),q};if(k==='c'){const c=parseV(e.target.value);if(c>0)Object.assign(r.b,{c,d:'',man:true});else{delete r.b.man;delete r.b.c;delete cotM[cur]}cotErr=''}
+ btcPut(I,cur);put('inv',I);rInv();return}
+ const n=e.target.dataset.n;if(!n)return;const I=clone(inv());I.m[cur]=I.m[cur]||{v:{}};I.m[cur].v=I.m[cur].v||{};I.m[cur].v[n]=parseV(e.target.value);btcPut(I,cur);put('inv',I);rInv()});
 $('iAp').onchange=e=>{const I=clone(inv());I.m[cur]=I.m[cur]||{v:{}};I.m[cur].ap=parseV(e.target.value)||0;put('inv',I);rInv()};
 
 /* ===== cartão: a fatura é lida e analisada aqui no aparelho, nada é enviado ===== */
