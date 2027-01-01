@@ -250,19 +250,28 @@ nav.tabs button[aria-current=page]{color:var(--acc)}
 .histc button{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:0 6px 0 14px;min-height:40px;font-weight:600;display:flex;align-items:center;gap:6px}
 .histc button b{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;color:var(--mute);font-weight:400}
 .tips{margin:0;padding-left:20px}
+.res .tl td:first-child{overflow-wrap:anywhere}
+@media(max-width:470px){.res .tl td,.res .tl th{padding:8px 3px;font-size:14px}}
+.drop.on{border-color:var(--ink);background:var(--lil)}
+.tx{display:grid;grid-template-columns:minmax(0,1fr) auto 12em;gap:4px 12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.tx b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tx small{color:var(--mute);font-size:13px}
+.tx select{min-height:40px;padding:6px 10px;font-size:15px;border-radius:999px}
+@media(max-width:560px){.tx{grid-template-columns:minmax(0,1fr) auto}.tx select{grid-column:1/-1}}
 .tips li{margin:4px 0}
 </style>
 <section id="v-cartao" class="hide">
  <div class="card up">
   <h2>Análise da fatura</h2>
-  <div class="drop">
+  <div class="drop" id="fDrop">
    <strong>Envie o extrato do cartão</strong>
-   <p>PDF da fatura, foto ou print, ou CSV/TXT exportado do banco. O Claude organiza por categoria e separa as parcelas.</p>
-   <input type="file" id="fFile" accept=".pdf,.csv,.txt,.ofx,image/*" aria-label="Arquivo da fatura">
+   <p>PDF da fatura ou CSV, TXT e OFX do banco. O app lê aqui mesmo, organiza por categoria e separa as parcelas. A fatura não é enviada para ninguém.</p>
+   <input type="file" id="fFile" accept=".pdf,.csv,.txt,.ofx" aria-label="Arquivo da fatura">
   </div>
   <label style="font-weight:700;font-size:14px;color:var(--mute)">Ou cole o texto da fatura<textarea id="fTxt" placeholder="Cole aqui as linhas da fatura" style="min-height:90px;margin-top:4px"></textarea></label>
-  <div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px"><input id="fName" placeholder="Nome (ex.: fatura de dezembro)" aria-label="Nome da análise"><button class="btn pri" id="fGo">Analisar</button></div>
-  <div class="status" id="fStat"></div>
+  <div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px"><input id="fName" placeholder="Nome (opcional)" aria-label="Nome da análise"><button class="btn pri" id="fGo">Analisar texto</button></div>
+  <form id="fPass" class="hide" style="display:grid;gap:8px" autocomplete="off"><b id="fPassT" style="font-size:15px"></b><div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px"><input id="fPassV" type="password" autocomplete="off" aria-label="Senha do PDF"><button class="btn pri">Abrir</button></div><span style="font-size:13px;color:var(--mute)">A senha só abre o arquivo neste aparelho e não fica guardada.</span></form>
+  <div class="status" id="fStat" role="status"></div>
   <div id="fHist"></div>
  </div>
  <div id="fRes"></div>
@@ -661,53 +670,173 @@ const roInv=new ResizeObserver(()=>{if(view==='inv')drawInv()});roInv.observe($(
 $('iGrid').addEventListener('change',e=>{const n=e.target.dataset.n;if(!n)return;const I=clone(inv());I.m[cur]=I.m[cur]||{v:{}};I.m[cur].v=I.m[cur].v||{};I.m[cur].v[n]=parseV(e.target.value);put('inv',I);rInv()});
 $('iAp').onchange=e=>{const I=clone(inv());I.m[cur]=I.m[cur]||{v:{}};I.m[cur].ap=parseV(e.target.value)||0;put('inv',I);rInv()};
 
-/* ===== cartão ===== */
-let fileData=null;
-const loadScript=src=>new Promise((ok,ko)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=ko;document.head.appendChild(s)});
-async function pdfLib(){if(!window.pdfjsLib){await loadScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');await loadScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js')}return window.pdfjsLib}
-$('fFile').onchange=async e=>{
- const f=e.target.files[0];fileData=null;if(!f)return;$('fStat').textContent='Lendo o arquivo…';
+/* ===== cartão: a fatura é lida e analisada aqui no aparelho, nada é enviado ===== */
+const CATS=[
+['Tarifas e juros',/\b(IOF|JUROS|ENCARGOS?|MULTA|ANUIDADE|TARIFA)\b/],
+['Seguros',/\bSEGUR(O|OS|ADORA)\b|PORTO SEG|TOKIO MARINE|\bAUTO RE\b|MAPFRE|ALLIANZ/],
+['Pet',/\bPET(?!RO|IS)|COBASI|VETERIN|PETSHOP/],
+['Academia e esporte',/TOTALPASS|GYMPASS|WELLHUB|PILATES|SMART ?FIT|BLUEFIT|BODYTECH|ACADEMIA|CROSSFIT|CENTAURO|DECATHLON/],
+['Estudo',/\bCURSOS?\b|ESCOLA|FACULD|UNIVERS|TREINAMENTO|CONCURSO|EDITORA|LIVRAR|PAPELARIA|HOTMART|^HTM\b|UDEMY|KALUNGA|EDUCA|CONCURSOS/],
+['Transporte',/UBER|\b99 ?(APP|POP|TAXI|RIDE)|\bTAXI|CABIFY|\bPOSTO\b|SHELL|IPIRANGA|PETROBRAS|COMBUST|ESTACION|PARKING|ESTAPAR|SEM PARAR|CONECTCAR|VELOE|PEDAGIO|\bMETRO\b|METRORIO|RIOCARD|\bJAE\b|SUPERVIA/],
+['Mercado',/SUPERMERC|SUPERMARKET|ZONA SUL (?!PIZZ)|GUANABARA|MUNDIAL|PREZUNIC|ASSAI|ATACAD|CARREFOUR|PAO DE ACUCAR|COMPANHIA BRASILEI|HORTIFRUTI|SACOLAO|CASAS PEDRO|ACOUGUE|MERCEARIA|\bMERCADO(?! ?(LIVRE|PAGO|\*))\b/],
+['Alimentação',/^IFD|IFOOD|RAPPI|ZE DELIVERY|RESTAUR|PIZZ|BURGUER|BURGER|LANCH|\bCAFE|CAFETER|CONFEIT|DOCERIA|DOCURA|PADARIA|\bPAO\b|PANIFIC|GELATO|SORVET|CHOCO|BOMBONIERE|\bBAR\b|BOTEQ|CHURRASC|SUSHI|TEMAK|OUTBACK|MC ?DONALD|BOB ?S\b|STARBUCKS|SBUX|SUBWAY|SPOLETO|FOGAO|GASTRO|FARINHA|STEAK|COSECHAS|GURUME|GALETO|CREPE|ACAI|PRODUTOS ALIM|COZINHA|\bGRILL|BISTRO|EMPORIO|MATTE\b|KEBAB|BROOKIE|ARCOS DOURADOS/],
+['Estética e beleza',/COSMETIC|SALAO|CABEL|BARBEAR|ESTETIC|SEPHORA|BOTICARIO|\bNATURA\b|PERFUM|MANICURE|\bNAILS?\b|DEPIL|ESMALT|\bLASER|\bSPA\b/],
+['Saúde e farmácia',/DROGA|FARMA|\bRAIA|PACHECO|PAGUE MENOS|CLINIC|LABORAT|\bMEDIC|HOSPITAL|ODONTO|DENTIST|FISIO|REUMA|PSICO|\bOTICA|CIRURG|UNIMED|VACINA|SAUDE/],
+['Vestuário',/RIACHUELO|RENNER|\bC ?& ?A\b|\bZARA\b|INDITEX|H ?& ?M\b|AREZZO|HAVAIANAS|CROCS|PUKET|SHEIN|HERING|SCHUTZ|MELISSA|CALCAD|SAPAT|\bMODA|ROUPA|VESTUAR|BOUTIQUE|LINGERIE|MARISA|ACESSORIOS|OSKLEN|RESERVA\b|JOIAS|JOALHER|ANIMALE|BOLSAS|CALZEDONIA|INTIMISSIMI|NETSHOES|DAFITI/],
+['Casa',/LEROY|TOK ?& ?STOK|TOKSTOK|CAMICADO|\bZELO\b|ETNA|MOBLY|CASA ?(&|E) ?VIDEO|FERRAG|CONSTRU|NATURGY|\bLIGHT\b|\bENEL\b|VERISURE|MOVEIS|DECORA|COLCHO|UTILIDADES/],
+['Lazer',/CINEMA|KINOPLEX|INGRESSO|SYMPLA|EVENTIM|TICKET|MUSEU|TEATRO|STEAM(?!K)|PLAYSTATION|NINTENDO|XBOX|PARQUE/],
+['Viagem',/HOTEL|POUSADA|HOSTEL|AIRBNB|BOOKING|DECOLAR|LATAM|\bGOL\b|AZUL LINHAS|MILHAS|\bCVC\b|LOCALIZA|MOVIDA|RENT A CAR/],
+['Assinaturas',/SPOTIFY|NETFLIX|GLOBOPLAY|YOUTUBE|GOOGLE|APPLE|DISNEY|\bHBO|PRIME VIDEO|AMAZONPRIME|DEEZER|ICLOUD|MICROSOFT|CANVA|OPENAI|CHATGPT|ANTHROPIC|CLAUDE|ADOBE|\bCLARO\b|\bVIVO\b|\bTIM\b/],
+['Compras online',/MERCADO ?\*? ?LIVRE|MERCADOLIVRE|AMAZON|SHOPEE|ALIEXPRESS|MAGALU|MAGAZINE LUIZA|AMERICANAS|NUVEM/],
+['Presentes',/PRESENTE|\bGIFT|FLORICULT|\bFLORES\b/],
+['Eletrônicos',/KABUM|FAST SHOP|SAMSUNG|CELLAIRIS|CELULAR|INFORMATICA|ELETRONIC/]];
+const CATN=[...CATS.map(c=>c[0]),'Outros'].sort((a,b)=>a==='Outros'?1:b==='Outros'?-1:a.localeCompare(b,'pt-BR'));
+const normD=s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/\s+/g,' ').trim();
+const chaveD=s=>normD(s).replace(/[^A-Z0-9& ]/g,' ').replace(/\b\d+\b/g,' ').replace(/\s+/g,' ').trim()||normD(s);
+function categ(desc){const k=chaveD(desc),h=(D.cats?.l||[]).find(x=>x.k===k);if(h)return h.c;const n=normD(desc).replace(/^(MP|PG|CP|DL|PAG|PP|EC|EBN|SUMUP) ?\* ?/,'');for(const [c,re] of CATS)if(re.test(n))return c;return'Outros'}
+
+const MES={JAN:1,FEV:2,MAR:3,ABR:4,MAI:5,JUN:6,JUL:7,AGO:8,SET:9,OUT:10,NOV:11,DEZ:12};
+const RDT=/^(\d{2}\/\d{2}(?:\/\d{2,4})?|\d{1,2} ?(?:de )?(?:JAN|FEV|MAR|ABR|MAI|JUN|JUL|AGO|SET|OUT|NOV|DEZ)[A-Zç]*\.?)(?=\s|$)/i;
+const RVAL=/^[-+]?\s*(?:R\$)?\s*[-+]?\s*\d{1,3}(?:\.?\d{3})*,\d{2}\s*(?:-|C|CR|D)?$/;
+function valN(s){const n=parseV(s.replace(/[-+CRD$\s]/g,''));return/-|C\b|CR\b/.test(s.replace('R$',''))?-n:n}
+function dataN(s){const m=s.match(/(\d{1,2}) ?(?:de )?([A-Z]{3})/i);if(m&&MES[m[2].toUpperCase()])return m[1].padStart(2,'0')+'/'+String(MES[m[2].toUpperCase()]).padStart(2,'0');return s.slice(0,5)}
+
+/* PDF -> linhas de células {x,f,s} */
+async function pdfRows(pdf){
+ const rows=[];
+ for(let p=1;p<=Math.min(pdf.numPages,40);p++){
+  const pg=await pdf.getPage(p),tc=await pg.getTextContent(),rs=[];
+  for(const it of tc.items){const s=it.str.trim();if(!s)continue;const x=it.transform[4],y=it.transform[5];let r=rs.find(r=>Math.abs(r.y-y)<2);if(!r)rs.push(r={y,c:[]});r.c.push({x,f:x+it.width,s})}
+  /* sinal de estorno às vezes vem solto, à direita do valor */
+  rs.sort((a,b)=>b.y-a.y).forEach(r=>{r.c.sort((a,b)=>a.x-b.x);rows.push(r.c.filter((c,i)=>{const a=r.c[i-1];if(a&&/^[-–]$/.test(c.s)&&RVAL.test(a.s)&&c.x-a.f<12){a.s+=' -';return false}return true}))});
+ }
+ return rows;
+}
+/* texto colado -> mesmas linhas */
+function txtRows(t){
+ return t.split(/\r?\n/).filter(l=>l.trim()).map(l=>{
+  const c=[];let s=l.trim(),x=0;const d=s.match(RDT);if(d){c.push({x:0,f:1,s:d[1]});s=s.slice(d[0].length).trim();x=10}
+  const re=/[-+]?\s*(?:R\$\s*)?[-+]?\d{1,3}(?:\.?\d{3})*,\d{2}(?:\s*-(?=\s|$))?/g;let last=0,m;
+  while((m=re.exec(s))){const a=s.slice(last,m.index).trim();if(a)c.push({x:x++,f:x,s:a});c.push({x:x++,f:x,s:m[0].trim()});last=m.index+m[0].length}
+  const a=s.slice(last).trim();if(a)c.push({x:x++,f:x,s:a});return c}).concat([]);
+}
+function lerLinhas(rows,doPdf){
+ const isV=c=>RVAL.test(c.s),cont={},B=f=>Math.round(f/3);
+ const cid=rows.flatMap(r=>r.filter(c=>/^Cidade$/i.test(c.s))).map(c=>c.x)[0];
+ /* quebra célula "31/10 LOJA" em data + texto */
+ rows=rows.map(r=>r.flatMap(c=>{const m=c.s.match(RDT);return m&&c.s.length>m[0].length+1&&!isV(c)?[{...c,s:m[1],f:c.x+1},{x:c.x+2,f:c.f,s:c.s.slice(m[0].length).trim()}]:[c]}));
+ const segs=[];let quem='',finalC='',prevNome='';
+ rows.forEach((r,ri)=>{
+  const txt=r.map(c=>c.s).join(' '),mk=txt.match(/\d{4}[\s.]*[*X]{2,}[\s.*X]*(\d{4})(?!\d)/i);
+  const nome=r.map(c=>c.s.replace(/\s*[-–]?\s*\d{4}[\s.*X\d]*$/i,'')).find(s=>/^[A-ZÀ-Ú][A-ZÀ-Ú' ]{6,}$/.test(s)&&s.includes(' ')&&!/CART|TOTAL|FATURA|LAN[CÇ]/.test(s));
+  if(mk&&!/n[uú]mero do cart/i.test(txt)){finalC=mk[1];quem=nome||prevNome||quem}
+  if(!RDT.test(r[0]?.s||''))prevNome=nome||'';
+  const cs=cid!=null?r.filter(c=>c.x<cid-3||isV(c)||RDT.test(c.s)&&c.x>cid+120):r;
+  const ini=[];cs.forEach((c,i)=>{if(RDT.test(c.s)&&cs[i+1]&&!isV(cs[i+1])&&!RDT.test(cs[i+1].s))ini.push(i);else if(RDT.test(c.s)&&i===0&&cs[i+1]&&RDT.test(cs[i+1].s)&&cs[i+2]&&!isV(cs[i+2]))ini.push(i)});
+  ini.forEach((i,k)=>{const sg=cs.slice(i,ini[k+1]??cs.length),vs=sg.filter(isV);if(!vs.length)return;segs.push({sg,vs,quem,finalC});if(doPdf)vs.forEach(v=>{const b=B(v.f);cont[b]=(cont[b]||0)+1})});
+ });
+ const peso=v=>{const b=B(v.f);return(cont[b]||0)+(cont[b-1]||0)+(cont[b+1]||0)};
+ return segs.map(({sg,vs,quem,finalC})=>{
+  let v=vs[0];if(doPdf)for(const o of vs)if(peso(o)>peso(v)*1.5)v=o;
+  const dc=sg.slice(1).filter(c=>c.x<v.x&&!isV(c)&&!(RDT.test(c.s)&&c===sg[1])).map(c=>c.s).join(' ');
+  return mkTx(dataN(sg[0].s),dc,valN(v.s),quem,finalC)}).filter(Boolean);
+}
+function mkTx(d,desc,v,quem,fc){
+ desc=desc.replace(/\s+/g,' ').replace(/\s\d{1,3}(?:\.\d{3})*,\d{2}\s\S+$/,'').trim();if(!desc||!v)return null;
+ const n=normD(desc);
+ if(/SALDO (ANTERIOR|TOTAL|FINANCIADO)|^TOTAL|LIMITE|VENCIMENTO/.test(n))return null;
+ if(/\b(PAGAMENTO|PAGTO|PGTO|PAG)\b/.test(n)&&(v<0||/FATURA|PIX|ANTECIPADO|RECEBID|OBRIGAD|DEB/.test(n)))return null;
+ let a=0,de=0;const m=desc.match(/(?:\bparc(?:ela)?\.?\s*(\d{1,2})\s*(?:\/|de)\s*(\d{1,2})|(\d{2})\/(\d{2}))\s*$/i)||desc.match(/()()(\d{2})\/(\d{2})(?=\s+[A-ZÀ-Ú.]{2,}(?:\s+[A-ZÀ-Ú.]{2,}){0,3}\s*$)/i);
+ if(m){a=+(m[1]||m[3]);de=+(m[2]||m[4]);if(a>=1&&de>=2&&a<=de&&de<=72)desc=desc.slice(0,m.index).trim();else a=de=0}
+ desc=desc.replace(/^compra (a|à) vista\s+/i,'').replace(/\s*-\s*$/,'').trim()||'Sem descrição';
+ return{d,n:desc,v,a,de,q:quem||'',f:fc||''};
+}
+function lerCSV(t){
+ const ls=t.replace(/^\ufeff/,'').split(/\r?\n/).filter(l=>l.trim()),dl=(ls[0].match(/;/g)||[]).length>=(ls[0].match(/,/g)||[]).length&&ls[0].includes(';')?';':ls[0].includes('\t')?'\t':',';
+ const cut=l=>{const o=[];let c='',q=false;for(const ch of l){if(ch==='"')q=!q;else if(ch===dl&&!q){o.push(c.trim());c=''}else c+=ch}o.push(c.trim());return o};
+ const num=s=>/^-?\s*(R\$)?\s*-?[\d.]+,\d{1,2}$/.test(s)?valN(s.includes(',')?s:s+',00'):/^-?\d+(\.\d{1,2})?$/.test(s)?Number(s):null;
+ return ls.map(cut).map(f=>{const di=f.findIndex(x=>/^\d{2}\/\d{2}(\/\d{2,4})?$|^\d{4}-\d{2}-\d{2}/.test(x));if(di<0)return null;const nums=f.map((x,i)=>i===di?null:num(x));let vi=-1;nums.forEach((x,i)=>{if(x!=null)vi=i});if(vi<0)return null;
+  const tx=f.filter((x,i)=>i!==di&&nums[i]==null&&/[a-z]{2}/i.test(x)).sort((a,b)=>b.length-a.length)[0]||'',iso=f[di].match(/^\d{4}-(\d{2})-(\d{2})/),pc=f.find((x,i)=>i!==di&&/^(parcela )?\d{1,2}(\/| de )\d{1,2}$/i.test(x));
+  return mkTx(iso?iso[2]+'/'+iso[1]:f[di].slice(0,5),tx+(pc&&!/\d\/\d+\s*$/.test(tx)?' Parc '+pc.replace(/parcela /i,''):''),nums[vi],'','')}).filter(Boolean);
+}
+function lerOFX(t){return t.split(/<STMTTRN>/i).slice(1).map(b=>{const g=k=>(b.match(new RegExp('<'+k+'>([^<\\r\\n]*)','i'))||[])[1]?.trim()||'',dt=g('DTPOSTED');return mkTx(dt.slice(6,8)+'/'+dt.slice(4,6),g('MEMO')||g('NAME'),-Number(g('TRNAMT').replace(',','.')),'','')}).filter(Boolean)}
+function infoFatura(rows){
+ const o={tot:null,venc:'',banco:''},all=rows.map(r=>r.map(c=>c.s).join(' ')),J=all.join('\n');
+ const acha=(re,ok,fn)=>{for(let i=0;i<rows.length;i++)for(const c of rows[i]){if(!re.test(c.s))continue;const same=rows[i].filter(k=>k.x>=c.x).map(k=>fn(k.s)).find(ok);if(same!=null&&same!==false&&ok(same))return same;
+  for(const r of rows.slice(i+1,i+4)){const b=r.find(k=>k.f>c.x-12&&k.x<c.f+12&&ok(fn(k.s)));if(b)return fn(b.s)}}return null};
+ const vv=s=>{const m=s.match(/-?\d{1,3}(?:\.\d{3})*,\d{2}/);return m?parseV(m[0]):null};
+ for(const re of [/total da fatura/i,/total a pagar/i,/valor total/i,/pagamento total/i]){const v=acha(re,x=>x!=null&&x!==false,vv);if(v!=null){o.tot=v;break}}
+ o.venc=acha(/vencimento/i,x=>!!x,s=>(s.match(/\d{2}\/\d{2}\/\d{4}/)||[])[0])||'';
+ const ult=o.venc;const bs=['Bradesco','Santander','Sofisa','Nubank','Itaú','Inter','C6','Banco do Brasil','Caixa','Neon','PicPay','Mercado Pago','XP','BTG','Porto','Will','Pan','Digio'];
+ let mx=0;for(const b of bs){const q=(normD(J).match(new RegExp('\\b'+normD(b)+'\\b','g'))||[]).length;if(q>mx){mx=q;o.banco=b}}
+ return o;
+}
+function resumo(tx,o){
+ const T={},r2s=x=>Math.round(x*100)/100;tx.forEach(t=>{const c=T[t.c]=T[t.c]||{nome:t.c,total:0,qtd:0,exemplos:[]};c.total=r2s(c.total+t.v);c.qtd++});
+ const S=r2s(tx.reduce((a,t)=>a+t.v,0)),pc=tx.filter(t=>t.de&&t.v>0),par=pc.map(t=>({desc:t.n,atual:t.a,de:t.de,valor:t.v,restante:r2s(t.v*(t.de-t.a))}));
+ const pm=r2s(pc.reduce((a,t)=>a+t.v,0)),pf=r2s(par.reduce((a,t)=>a+t.restante,0)),prox=r2s(pc.filter(t=>t.a<t.de).reduce((a,t)=>a+t.v,0)),fim=pc.filter(t=>t.a===t.de);
+ const obs=[];
+ if(pc.length)obs.push(prox?`No mês que vem, ${brl(prox)} já estão comprometidos com parcelas.`:'Nenhuma parcela passa para o mês que vem.');
+ if(fim.length)obs.push(`${fim.length===1?'Uma parcela termina':fim.length+' parcelas terminam'} nesta fatura: ${brl(r2s(fim.reduce((a,t)=>a+t.v,0)))} a menos por mês.`);
+ const G={};tx.filter(t=>!t.de&&t.v>0).forEach(t=>{const k=chaveD(t.n),g=G[k]=G[k]||{n:t.n,q:0,v:0};g.q++;g.v+=t.v});
+ const rp=Object.values(G).filter(g=>g.q>=4).sort((a,b)=>b.v-a.v)[0];if(rp)obs.push(`${rp.n}: ${rp.q} compras, ${brl(r2s(rp.v))} no total.`);
+ const mi=tx.filter(t=>!t.de&&t.v>0&&t.v<50);if(mi.length>=10)obs.push(`${mi.length} compras abaixo de R$ 50 somaram ${brl(r2s(mi.reduce((a,t)=>a+t.v,0)))}.`);
+ const C={};tx.forEach(t=>{const k=(t.q||'')+'|'+(t.f||'');C[k]=C[k]||{q:t.q||'',f:t.f||'',total:0,qtd:0};C[k].total=r2s(C[k].total+t.v);C[k].qtd++});
+ return{total:S,lido:o.tot??null,qtd:tx.length,periodo:o.venc?'vence em '+o.venc:'',chave:o.chave||'',categorias:Object.values(T).sort((a,b)=>(a.nome==='Outros')-(b.nome==='Outros')||b.total-a.total),maiores:tx.slice().sort((a,b)=>b.v-a.v).slice(0,5).map(t=>({desc:t.n,valor:t.v,categoria:t.c})),parcelas:par,parcelado_no_mes:pm,parcelado_futuro:pf,cartoes:Object.values(C).sort((a,b)=>b.total-a.total),observacoes:obs,tx};
+}
+function analisar(tx,o,nomeArq){
+ if(!tx.length){$('fStat').textContent='Abri o arquivo, mas não achei lançamentos com data e valor. Se for uma fatura, copie o texto dela e cole aqui embaixo.';return}
+ tx.forEach(t=>t.c=categ(t.n));
+ const S=Math.round(tx.reduce((a,t)=>a+t.v,0)*100);o.chave=[o.banco,o.venc,S].join('|');
+ const r=resumo(tx,o),old=Object.keys(D).find(k=>k.startsWith('a_')&&D[k].r?.chave===o.chave),id=old||'a_'+uid();
+ const d1=(r.cartoes[0]?.q||'').split(' ')[0],dono=d1&&d1[0]+d1.slice(1).toLowerCase();
+ const nome=$('fName').value.trim()||(o.banco||o.venc?[(o.banco||'Fatura')+(dono?' '+dono:''),o.venc&&o.venc.slice(0,5)].filter(Boolean).join(' · '):nomeArq||'Fatura');
+ put(id,{nome:old&&!$('fName').value.trim()?D[old].nome:nome,em:new Date().toLocaleDateString('pt-BR'),r});
+ $('fTxt').value='';$('fFile').value='';$('fName').value='';
+ const df=o.tot!=null?Math.round((o.tot*100-S))/100:null;
+ $('fStat').textContent=`${tx.length} lançamentos lidos.`+(df==null?'':Math.abs(df)<.01?' A soma bate com o total da fatura.':` A soma deu ${brl(S/100)} e a fatura diz ${brl(o.tot)}: confira se faltou algum lançamento.`);
+ showA(id);rHistA();$('fRes').scrollIntoView({behavior:'smooth',block:'start'});
+}
+const loadScript=src=>new Promise((ok,ko)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>ko(new Error('lib'));document.head.appendChild(s)});
+async function pdfLib(){if(!window.pdfjsLib)await loadScript('./pdf.min.js');pdfjsLib.GlobalWorkerOptions.workerSrc='./pdf.worker.min.js';return pdfjsLib}
+let passCb=null;
+const passBox=(on,t)=>{$('fPass').classList.toggle('hide',!on);if(on){$('fPassT').textContent=t;$('fPassV').value='';$('fPassV').focus()}};
+$('fPass').onsubmit=e=>{e.preventDefault();const v=$('fPassV').value.trim();if(!v||!passCb)return;const cb=passCb;passCb=null;passBox(false);$('fPassV').value='';$('fStat').textContent='Abrindo…';cb(v)};
+let lendo=0;
+async function lerArquivo(f){
+ const vez=++lendo;passBox(false);if(!f)return;const base=f.name.replace(/\.[^.]+$/,'');
+ if(f.type.startsWith('image/')){$('fStat').textContent='Foto eu não consigo ler aqui. Use o PDF da fatura (o app do banco tem a opção de baixar) ou cole o texto.';return}
+ $('fStat').textContent='Lendo a fatura…';
  try{
-  if(!$('fName').value)$('fName').value=f.name.replace(/\.[^.]+$/,'');
-  if(f.type.startsWith('image/')){fileData={images:[f]};$('fStat').textContent='Imagem pronta. Toque em Analisar.';return}
   if(/\.pdf$/i.test(f.name)||f.type==='application/pdf'){
-   const lib=await pdfLib(),pdf=await lib.getDocument({data:await f.arrayBuffer()}).promise;let txt='';
-   for(let p=1;p<=Math.min(pdf.numPages,30);p++){const pg=await pdf.getPage(p),tc=await pg.getTextContent();let lastY=null;for(const it of tc.items){const yv=it.transform[5];txt+=(lastY!==null&&Math.abs(yv-lastY)>2?'\n':' ')+it.str;lastY=yv}txt+='\n'}
-   if(txt.replace(/\s/g,'').length>300){fileData={text:txt};$('fStat').textContent=`PDF lido (${pdf.numPages} páginas). Toque em Analisar.`}
-   else{const imgs=[];for(let p=1;p<=Math.min(pdf.numPages,5);p++){const pg=await pdf.getPage(p),vp=pg.getViewport({scale:1.6}),cv=document.createElement('canvas');cv.width=vp.width;cv.height=vp.height;await pg.render({canvasContext:cv.getContext('2d'),viewport:vp}).promise;imgs.push(await new Promise(r=>cv.toBlob(r,'image/jpeg',.85)))}fileData={images:imgs};$('fStat').textContent='PDF escaneado: vou mandar as páginas como imagem. Toque em Analisar.'}
-  }else{fileData={text:await f.text()};$('fStat').textContent='Arquivo lido. Toque em Analisar.'}
- }catch(err){$('fStat').textContent='Não consegui ler esse arquivo. Tente colar o texto da fatura.'}
-};
-const PROMPT=`Você é um organizador de finanças pessoais. Analise a fatura de cartão de crédito brasileira abaixo (ou nas imagens).
-Regras:
-- Considere só compras e encargos. Ignore pagamentos da fatura anterior, saldo anterior e créditos de pagamento; estornos e créditos de compra entram como valor negativo.
-- Classifique cada lançamento numa destas categorias: Mercado, Alimentação (restaurante, lanche, delivery), Transporte (Uber, combustível, estacionamento), Saúde e farmácia, Estética e beleza, Vestuário, Casa, Pet, Lazer, Viagem, Assinaturas, Estudo, Presentes, Eletrônicos, Tarifas e juros, Outros.
-- Identifique compras parceladas (ex.: "03/10", "PARC 3/10", "3 de 10"): parcela atual, total de parcelas, valor da parcela e quanto ainda falta pagar depois desta fatura (valor × parcelas restantes).
-- Valores em reais, número com ponto decimal. Responda em português.
-Responda SÓ com JSON neste formato:
-{"total":0,"qtd":0,"periodo":"texto curto ou vazio","categorias":[{"nome":"","total":0,"qtd":0,"exemplos":["até 3 estabelecimentos"]}],"maiores":[{"desc":"","valor":0,"categoria":""}],"parcelas":[{"desc":"","atual":0,"de":0,"valor":0,"restante":0}],"parcelado_no_mes":0,"parcelado_futuro":0,"observacoes":["até 4 frases curtas e práticas sobre onde dá para economizar ou o que chamou atenção"]}
-"maiores" = as 5 maiores compras. "categorias" em ordem do maior total. "parcelado_no_mes" = soma das parcelas desta fatura; "parcelado_futuro" = soma de "restante".`;
-$('fGo').onclick=async()=>{
- const pasted=$('fTxt').value.trim();const src=pasted?{text:pasted}:fileData;
- if(!src){$('fStat').textContent='Envie um arquivo ou cole o texto da fatura.';return}
- const sample=window.claude?.use?await claude.use('sample'):null;
- if(!sample){$('fStat').textContent='A análise só funciona com o app aberto no Claude.';return}
- $('fGo').disabled=true;$('fStat').textContent='Analisando a fatura… pode levar um minuto.';
- try{
-  const opts={modelTier:'default'};let input=PROMPT;
-  if(src.images){const lim=await sample.limits?.();if(lim&&!lim.images)throw{message:'Imagens não estão disponíveis aqui. Cole o texto da fatura.'};opts.images=src.images;input+='\n\nA fatura está nas imagens anexas.'}
-  else input+='\n\nFATURA:\n'+src.text.slice(0,70000);
-  const res=await sample.json(input,opts);
-  if(!res||!Array.isArray(res.categorias))throw{message:'A resposta veio incompleta. Tente de novo.'};
-  const id='a_'+uid(),doc={nome:$('fName').value.trim()||'Fatura',em:new Date().toLocaleDateString('pt-BR'),r:res};
-  put(id,doc);$('fStat').textContent='';$('fTxt').value='';$('fFile').value='';fileData=null;$('fName').value='';
-  showA(id);rHistA();
- }catch(err){$('fStat').textContent=err?.code==='rate_limited'?'Muitas análises seguidas. Espere um pouco e tente de novo.':err?.code==='not_granted'?'Sem permissão para usar o Claude nesta página.':(err?.message||'Não deu certo. Tente de novo.')}
- $('fGo').disabled=false;
-};
+   const lib=await pdfLib(),task=lib.getDocument({data:new Uint8Array(await f.arrayBuffer()),isEvalSupported:false});
+   task.onPassword=(cb,why)=>{if(vez!==lendo)return;passCb=cb;$('fStat').textContent='';passBox(true,why===2?'Senha incorreta. Tente de novo.':'Esse PDF tem senha. Costuma ser o CPF ou os primeiros números dele; o e-mail do banco explica.')};
+   const pdf=await task.promise,rows=await pdfRows(pdf);if(vez!==lendo)return;
+   if(rows.length<5){$('fStat').textContent='Esse PDF é uma imagem, sem texto para ler. Baixe a fatura pelo app ou site do banco.';return}
+   analisar(lerLinhas(rows,true),infoFatura(rows),base);
+  }else{
+   const t=await f.text();if(/<STMTTRN>/i.test(t))analisar(lerOFX(t),{tot:null,venc:'',banco:''},base);
+   else if(/\.csv$/i.test(f.name))analisar(lerCSV(t),{tot:null,venc:'',banco:''},base);
+   else{const rows=txtRows(t);analisar(lerLinhas(rows,false),infoFatura(rows),base)}
+  }
+ }catch(err){if(vez===lendo)$('fStat').textContent=err?.message==='lib'?'Não consegui carregar o leitor de PDF. Confira a internet e tente de novo.':'Não consegui ler esse arquivo. Tente colar o texto da fatura.'}
+}
+$('fFile').onchange=e=>lerArquivo(e.target.files[0]);
+const fDrop=$('fDrop');
+['dragenter','dragover'].forEach(n=>fDrop.addEventListener(n,e=>{e.preventDefault();fDrop.classList.add('on')}));
+['dragleave','drop'].forEach(n=>fDrop.addEventListener(n,e=>{e.preventDefault();fDrop.classList.remove('on')}));
+fDrop.addEventListener('drop',e=>lerArquivo(e.dataTransfer.files[0]));
+$('fGo').onclick=()=>{const t=$('fTxt').value.trim();if(!t){$('fStat').textContent='Escolha o arquivo acima ou cole o texto da fatura.';return}const rows=txtRows(t);analisar(lerLinhas(rows,false),infoFatura(rows),'')};
+function mudaCat(k,i,c){
+ const a=clone(D[k]),key=chaveD(a.r.tx[i].n);let q=0;a.r.tx.forEach(t=>{if(chaveD(t.n)===key){t.c=c;q++}});
+ const l=(D.cats?.l||[]).filter(x=>x.k!==key);l.push({k:key,c});put('cats',{l});
+ const o={tot:a.r.lido,venc:(a.r.periodo.match(/\d{2}\/\d{2}\/\d{4}/)||[''])[0],chave:a.r.chave};a.r=resumo(a.r.tx,o);put(k,a);showA(k);toast(q>1?`${q} compras em ${c}`:`Anotado: ${c}`);
+}
+$('fRes').addEventListener('toggle',e=>{if(e.target.id==='fTodos')todosAb=e.target.open},true);
+$('fRes').addEventListener('change',e=>{if(e.target.dataset.t!=null)mudaCat(shownA,+e.target.dataset.t,e.target.value)});
 function rHistA(){const ks=Object.keys(D).filter(k=>k.startsWith('a_')).sort().reverse();$('fHist').innerHTML=ks.length?`<div style="font-size:14px;font-weight:700;color:var(--mute)">Análises salvas</div><div class="histc">${ks.map(k=>`<button data-k="${esc(k)}">${esc(D[k].nome)} <span style="color:var(--mute);font-size:13px">${esc(D[k].em)}</span><b data-del="${esc(k)}" aria-label="Apagar análise" role="button">×</b></button>`).join('')}</div>`:''}
 $('fHist').onclick=e=>{const d=e.target.closest('[data-del]');if(d){e.stopPropagation();const k=d.dataset.del,u=[k,D[k]];del(k);rHistA();if(shownA===k)$('fRes').innerHTML='';toast('Análise apagada',u);return}const b=e.target.closest('button[data-k]');if(b)showA(b.dataset.k)};
-let shownA=null;
+let shownA=null,todosAb=false;
 function showA(k){
  shownA=k;const a=D[k];if(!a){$('fRes').innerHTML='';return}const r=a.r,n=x=>Number(x)||0;
  const cats=(r.categorias||[]).filter(c=>n(c.total)>0),mx=Math.max(1,...cats.map(c=>n(c.total))),tot=n(r.total)||cats.reduce((s,c)=>s+n(c.total),0)||1;
@@ -718,7 +847,10 @@ function showA(k){
  <div class="card"><h2>Por categoria</h2>${cats.map((c,i)=>`<div class="cat"><span title="${esc(c.nome)}">${esc(c.nome)}</span><div><i style="width:${n(c.total)/mx*100}%;background:${PAL[i%PAL.length]}"></i></div><em class="num">${brl(n(c.total))}<small>${Math.round(n(c.total)/tot*100)}% · ${n(c.qtd)} compra${n(c.qtd)===1?'':'s'}</small></em></div>`).join('')||'<p>Nenhuma categoria.</p>'}</div>
  <div class="card"><h2>Maiores compras</h2><table class="tl">${(r.maiores||[]).map(m=>`<tr><td>${esc(m.desc)}<div style="font-size:13px;color:var(--mute)">${esc(m.categoria)}</div></td><td class="num">${brl(n(m.valor))}</td></tr>`).join('')}</table>
  ${(r.observacoes||[]).length?`<h2 style="margin-top:16px">O que chamou atenção</h2><ul class="tips">${r.observacoes.map(o=>`<li>${esc(o)}</li>`).join('')}</ul>`:''}</div>
- <div class="card wide"><h2>Dinheiro comprometido com parcelas</h2>${(r.parcelas||[]).length?`<div class="scroll"><table class="tl"><tr><th>Compra</th><th>Parcela</th><th>Valor</th><th>Ainda falta</th></tr>${r.parcelas.slice().sort((a,b)=>n(b.restante)-n(a.restante)).map(p=>`<tr><td>${esc(p.desc)}</td><td class="num">${n(p.atual)} de ${n(p.de)}</td><td class="num">${brl(n(p.valor))}</td><td class="num">${brl(n(p.restante))}</td></tr>`).join('')}<tr><td><b>Total</b></td><td></td><td class="num"><b>${brl(n(r.parcelado_no_mes))}</b></td><td class="num"><b>${brl(n(r.parcelado_futuro))}</b></td></tr></table></div>`:'<p>Nenhuma compra parcelada encontrada.</p>'}</div>
+ <div class="card wide"><h2>Dinheiro comprometido com parcelas</h2>${(r.parcelas||[]).length?`<div class="scroll"><table class="tl"><tr><th>Compra</th><th style="text-align:right">Parcela</th><th>Ainda falta</th></tr>${r.parcelas.slice().sort((a,b)=>n(b.restante)-n(a.restante)).map(p=>`<tr><td>${esc(p.desc)}<div style="font-size:13px;color:var(--mute)">${n(p.atual)} de ${n(p.de)}</div></td><td class="num" style="text-align:right;white-space:nowrap">${brl(n(p.valor))}</td><td class="num">${n(p.restante)?brl(n(p.restante)):'última'}</td></tr>`).join('')}<tr><td><b>Total</b></td><td class="num" style="text-align:right;white-space:nowrap"><b>${brl(n(r.parcelado_no_mes))}</b></td><td class="num"><b>${brl(n(r.parcelado_futuro))}</b></td></tr></table></div>`:'<p>Nenhuma compra parcelada encontrada.</p>'}</div>
+ ${(r.cartoes||[]).length>1?`<div class="card wide"><h2>Por cartão</h2><table class="tl">${r.cartoes.map(c=>`<tr><td>${esc(c.q||'Cartão')}${c.f?`<div style="font-size:13px;color:var(--mute)">final ${esc(c.f)} · ${n(c.qtd)} lançamentos</div>`:''}</td><td class="num">${brl(n(c.total))}</td></tr>`).join('')}</table></div>`:''}
+ ${(r.tx||[]).length?(()=>{const L=r.tx.map((t,i)=>({t,i})).sort((a,b)=>b.t.v-a.t.v),o=L.filter(x=>x.t.c==='Outros'),li=({t,i})=>`<div class="tx"><div><b>${esc(t.n)}</b><small>${esc(t.d)}${t.de?` · parcela ${t.a} de ${t.de}`:''}</small></div><span class="num">${brl(t.v)}</span><select data-t="${i}" aria-label="Categoria de ${esc(t.n)}"${t.c==='Outros'?' style="background:var(--butter)"':''}>${CATN.map(c=>`<option${c===t.c?' selected':''}>${esc(c)}</option>`).join('')}</select></div>`;
+  return`<div class="card wide">${o.length?`<h2>Não reconheci ${o.length===1?'esta loja':'estas '+o.length+' compras'}</h2><p style="margin:0 0 10px;font-size:15px;color:var(--mute)">Escolha a categoria uma vez e eu lembro dessa loja nas próximas faturas.</p>${o.map(li).join('')}`:'<h2>Lançamentos</h2>'}<details id="fTodos"${todosAb?' open':''} style="margin-top:14px"><summary style="font-weight:700;min-height:44px;display:flex;align-items:center;cursor:pointer">Ver ${o.length?'os outros '+(L.length-o.length):'todos os '+L.length} lançamentos</summary>${L.filter(x=>x.t.c!=='Outros').map(li).join('')}</details></div>`})():''}
  </div>`;
 }
 
@@ -741,7 +873,6 @@ function restore(txt){let d;try{d=JSON.parse(txt)}catch(e){toast('Esse arquivo n
 $('bkDown').onclick=()=>{const b=new Blob([JSON.stringify(D)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='contas-da-casa-backup-'+ym(today)+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
 $('bkUp').onchange=async e=>{const f=e.target.files[0];if(f)restore(await f.text());e.target.value=''};
 $('bkPaste').onclick=()=>{const t=$('bkTxt').value.trim();if(t)restore(t)};
-if(!window.claude?.use){$('fStat').textContent='A análise de fatura usa o Claude e só funciona no app aberto pelo Claude. As outras abas funcionam normalmente aqui.';$('fGo').disabled=true}
 /* ===== navegação ===== */
 function render(){
  $('mLabel').textContent=monName(cur);
