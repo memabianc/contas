@@ -311,26 +311,31 @@ nav.tabs button[aria-current=page]{color:var(--acc)}
 </section>
 
 <style>
-.ig{display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr))}
-@media(min-width:760px){.ig{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.ig{display:flex;flex-wrap:wrap;gap:10px}
+#iGrid{display:contents}
+.ig .ib{flex:1 1 150px}
+.ig .ibtc,.ig .iap{flex-basis:100%}
+@media(min-width:760px){.ig .ib{flex:1 1 190px}.ig .ibtc{flex:2 1 340px}}
 .ib{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px}
 .ib label{display:block;font-weight:700;font-size:14px;color:var(--mute);margin-bottom:6px}
 .ib input{text-align:right;font-family:var(--disp);font-size:20px;font-weight:600}
 .ib small{display:block;margin-top:6px;font-size:13px;font-weight:700}
-.ibtc .bg{display:grid;gap:0 10px;grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
+.ibtc .bg{display:grid;gap:0 10px;}
 .ibtc input{font-size:18px;padding-left:8px;padding-right:10px}
-@media(max-width:759px){.ibtc{grid-column:1/-1}.ibtc .bg{grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr)}}
+.ibtc .bg{grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr)}
+.ibtc .bf{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;margin-top:10px}
+.ibtc .bf small{margin:0;flex:1 1 130px}
+.iap p{margin:8px 0 0;font-size:13px;line-height:1.4;color:var(--mute);font-weight:600}
 .ib .bl{font-size:13px;color:var(--mute);font-weight:600;margin:8px 0 4px}
 .ib input.auto{border-style:dashed;color:var(--mute)}
-.ib .bv{display:block;font-family:var(--disp);font-size:20px;margin-top:10px;text-align:right}
+.ib .bv{font-family:var(--disp);font-size:22px;white-space:nowrap}
 .brf{border:1px solid var(--line);background:var(--bg);border-radius:12px;font-size:18px;color:var(--mute)}
 .ihero{background:var(--mint);border-radius:20px;padding:20px;margin-bottom:12px;display:grid;gap:12px;grid-template-columns:repeat(3,minmax(0,1fr))}
 @media(max-width:560px){.ihero{grid-template-columns:minmax(0,1fr)}}
 .ihero small{display:block;font-weight:700;color:var(--mute);font-size:14px}
-.ihero b{font-family:var(--disp);font-size:clamp(24px,6vw,34px);font-weight:700}
+.ihero b{font-family:var(--disp);font-size:clamp(21px,3.4vw,34px);font-weight:700;white-space:nowrap}
+@media(max-width:560px){.ihero b{font-size:clamp(24px,7vw,34px)}}
 .chart{width:100%;height:220px;display:block}
-.apo{display:grid;grid-template-columns:minmax(0,1fr) 10em;gap:10px;align-items:center;margin-top:12px}
-.apo span{font-size:14px;color:var(--mute);font-weight:600}
 </style>
 <section id="v-inv" class="hide">
  <div class="ihero">
@@ -338,11 +343,8 @@ nav.tabs button[aria-current=page]{color:var(--acc)}
   <div><small>Variação no mês</small><b class="num" id="iVar">—</b></div>
   <div><small>Rendimento líquido</small><b class="num" id="iRend">—</b></div>
  </div>
- <div class="ig" id="iGrid"></div>
+ <div class="ig"><div id="iGrid"></div><div class="ib iap"><label for="iAp">Colocou ou tirou no mês</label><input id="iAp" class="num" inputmode="text" placeholder="0,00"><p>Use + se colocou e - se tirou. Assim separo o que é aporte do que é rendimento.</p></div></div>
  <div id="iCob" class="card hide" style="margin-top:12px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><span id="iCobT" style="flex:1 1 220px"></span><button class="btn pri" id="iCobB">Lançar</button></div>
- <div class="card" style="margin-top:12px">
-  <div class="apo"><span>Quanto você colocou (+) ou tirou (−) dos investimentos neste mês. Deixe vazio se não mexeu: assim separo o que foi aporte do que foi rendimento.</span><input id="iAp" inputmode="decimal" placeholder="0,00" aria-label="Aportes menos resgates do mês"></div>
- </div>
  <div class="cols" style="grid-template-columns:minmax(0,1fr)">
   <div class="card"><h2>Patrimônio investido</h2><svg class="chart" id="cTot" role="img" aria-label="Total investido por mês"></svg></div>
   <div class="card"><h2>Rendimento líquido por mês</h2><svg class="chart" id="cRend" role="img" aria-label="Rendimento líquido por mês"></svg></div>
@@ -705,8 +707,7 @@ function btcBox(n,v,dv,p,pm){
  const b=btc(cur),val=b.v??v;
  return`<div class="ib ibtc"><label for="bq">${esc(n)}</label><div class="bg"><div><div class="bl">Quantidade (BTC)</div><input id="bq" class="num${b.auto&&b.q!=null?' auto':''}" inputmode="decimal" data-b="q" value="${fmtQ(b.q)}" placeholder="Ex.: 0,05"></div><div>
  <div class="bl">Cotação (R$)</div><div style="display:grid;grid-template-columns:minmax(0,1fr) 40px;gap:4px"><input class="num${b.man?'':' auto'}" inputmode="decimal" data-b="c" aria-label="Cotação do bitcoin em reais" value="${b.c?fmtIn(b.c):''}" placeholder="${cotBusy===cur?'buscando…':'0,00'}"><button class="brf" data-b="r" aria-label="Buscar a cotação agora" title="Buscar a cotação agora">↻</button></div></div></div>
- <small style="color:var(--mute);font-weight:600">${cotBusy===cur?'Buscando a cotação…':b.man?'Digitada por você. ↻ volta para a automática.':cotErr===cur?(b.c?'Não consegui atualizar; usei a última'+(b.d?', de '+esc(b.d):'')+'.':'Não consegui buscar. Digite a cotação ou toque em ↻.'):b.c?'Automática'+(b.d?', de '+esc(b.d):''):''}</small>
- <b class="num bv">${val==null?'—':brl(val)}</b><small class="num" style="color:${dv<0?'var(--bad)':dv>0?'var(--good)':'var(--mute)'}">${b.q==null&&v!=null?'Valor digitado em reais. Informe a quantidade para eu calcular.':dv==null?(pm?'':'primeiro mês'):(dv>=0?'+':'')+brl(dv)+(p?` (${(dv/p*100).toFixed(1).replace('.',',')}%)`:'')}</small></div>`}
+ <div class="bf"><small style="color:var(--mute);font-weight:600">${cotBusy===cur?'Buscando a cotação…':b.man?'Digitada por você. ↻ volta para a automática.':cotErr===cur?(b.c?'Não consegui atualizar; usei a última'+(b.d?', de '+esc(b.d):'')+'.':'Não consegui buscar. Digite a cotação ou toque em ↻.'):b.c?'Automática'+(b.d?', de '+esc(b.d):''):''}</small><b class="num bv">${val==null?'—':brl(val)}</b></div><small class="num" style="color:${dv<0?'var(--bad)':dv>0?'var(--good)':'var(--mute)'}">${b.q==null&&v!=null?'Valor digitado em reais. Informe a quantidade para eu calcular.':dv==null?(pm?'':'primeiro mês'):(dv>=0?'+':'')+brl(dv)+(p?` (${(dv/p*100).toFixed(1).replace('.',',')}%)`:'')}</small></div>`}
 function rInv(){
  const names=cfg().inv,r=inv().m[cur]||{v:{}},pm=prevInv(cur),pr=pm?inv().m[pm]:null;
  const t=invTot(cur),pt=pm?invTot(pm):null;
